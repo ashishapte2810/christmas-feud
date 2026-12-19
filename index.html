@@ -2688,6 +2688,14 @@ function roomCode(create){
   return c;
 }
 
+const ICE={iceServers:[
+  {urls:'stun:stun.l.google.com:19302'},
+  {urls:'stun:openrelay.metered.ca:80'},
+  {urls:'turn:openrelay.metered.ca:80',username:'openrelayproject',credential:'openrelayproject'},
+  {urls:'turn:openrelay.metered.ca:443',username:'openrelayproject',credential:'openrelayproject'},
+  {urls:'turn:openrelay.metered.ca:443?transport=tcp',username:'openrelayproject',credential:'openrelayproject'}
+]};
+
 // Connection layer. The board is the hub: every other screen connects to it
 // over a free peer-to-peer link (PeerJS). Tabs in the same browser also talk
 // directly through a BroadcastChannel, which works even with no internet.
@@ -2721,7 +2729,7 @@ async function getNet(role){
     let tries=0;
     const make=()=>{
       if(dead) return;
-      let p; try{ p=new Peer('cfeud-'+code,{debug:0}); }catch(e){ setStatus('error'); return; }
+      let p; try{ p=new Peer('cfeud-'+code,{debug:0,config:ICE}); }catch(e){ setStatus('error'); return; }
       peer=p;
       p.on('open',()=>setStatus('ready'));
       p.on('connection',conn=>{
@@ -2751,7 +2759,7 @@ async function getNet(role){
       const lost=()=>{ if(hubConn===c){ hubConn=null; setStatus('connecting'); later(connect,2000); } };
       c.on('close',lost); c.on('error',lost);
     };
-    try{ peer=new Peer({debug:0}); }catch(e){ setStatus('error'); return; }
+    try{ peer=new Peer({debug:0,config:ICE}); }catch(e){ setStatus('error'); return; }
     peer.on('open',()=>{ setStatus('connecting'); connect(); });
     peer.on('disconnected',()=>{ later(()=>{ try{ peer.reconnect(); }catch(e){} },1500); });
     peer.on('error',err=>{ const t=err&&err.type; if(t==='peer-unavailable'){ hubConn=null; setStatus('connecting'); later(connect,3000); } else setStatus('error'); });
@@ -3047,7 +3055,7 @@ async function mountBuzz(root,team){
   const m1=h('div',{class:'m1',role:'status','aria-live':'polite'}), m2=h('div',{class:'m2'});
   const main=h('div',{class:'bmain'},btn,claimBtn,wait);
   root.replaceChildren(h('div',{class:'buzz '+team},h('div',{class:'bhead'},nm,sc),main,h('div',{class:'bmsg'},m1,m2)));
-  let S=null, wantClaim=true, mode='connecting', lastHeard=0, lastClaim=0, lastBuzz=0, prevMode='';
+  let S=null, wantClaim=true, mode='connecting', lastHeard=0, lastClaim=0, lastBuzz=0, prevMode=''; const t0=Date.now();
   const room=await getNet('buzz-'+team);
   if(!room.code){
     btn.hidden=true; wait.hidden=false;
@@ -3061,8 +3069,11 @@ async function mountBuzz(root,team){
     claimBtn.hidden=true; wait.hidden=true; btn.hidden=false;
     if(!S || !live){
       btn.hidden=true; wait.hidden=false;
-      wait.textContent = room.status()==='error' ? 'Can’t reach the game. Check this phone is on the same Wi-Fi as the laptop, then reload.' : !S ? 'Connecting to the game…' : 'Waiting for the host…';
-      m1.textContent=''; m2.textContent=''; return;
+      const st=room.status();
+      wait.textContent = st==='error' ? 'Can’t reach the game. Check this phone is on the same Wi-Fi as the laptop, then reload.' : st==='ready' ? 'Connected to the TV. Waiting for the host…' : 'Connecting to the TV…';
+      m1.textContent='';
+      m2.textContent = (st==='connecting' && Date.now()-t0>10000) ? 'Still trying. Check that mobile data is off, this phone is on the same Wi-Fi as the laptop, and the TV board tab is open.' : '';
+      return;
     }
     nm.textContent=S.names[team];
     sc.textContent=S.names.a+' '+S.scores.a+'   |   '+S.names.b+' '+S.scores.b;
